@@ -113,7 +113,8 @@ h1{text-align:center;font-size:21px;font-weight:600;margin-top:16px;text-shadow:
 <div class="vol">
 <button id="mute" aria-label="كتم أو إلغاء الكتم"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M11 5 6 9H3v6h3l5 4z" fill="currentColor"/><path id="mutex" d="m16 9 5 6M21 9l-5 6" style="display:none"/><path id="volwaves" d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9.5 9.5 0 0 1 0 13"/></svg></button>
 <div id="vtrack" role="slider" aria-label="مستوى الصوت" aria-valuemin="0" aria-valuemax="100"><div id="vbar"><div id="vfill"></div><div id="vknob"></div></div></div>
-<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#E8ECEF" stroke-width="2"><path d="M11 5 6 9H3v6h3l5 4z" fill="#E8ECEF"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9.5 9.5 0 0 1 0 13"/></svg>
+<div id="iosvol" style="display:none;flex:1;text-align:center;font-size:13px;color:#C7D8D0">الصوت من أزرار الجنب في الآيفون</div>
+<svg id="volmax" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#E8ECEF" stroke-width="2"><path d="M11 5 6 9H3v6h3l5 4z" fill="#E8ECEF"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9.5 9.5 0 0 1 0 13"/></svg>
 </div>
 <div id="bghint" style="text-align:center;font-size:11px;color:#9FB8AF;margin:10px 4px 0;line-height:1.7">للتشغيل في الخلفية: شغّل القناة وبعدين اقفل الشاشة أو اخرج للتطبيقات، واتحكم من شاشة القفل</div>
 <ul class="list" id="list"></ul>
@@ -314,6 +315,8 @@ $('savech').onclick=()=>{
 };
 // --- Volume + mute (app volume via native bridge, persisted) ---
 let vol=load('vol',0.8),muted=load('muted',false),preMute=load('preMute',0.8);
+const isIOS=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+if(isIOS){$('vtrack').style.display='none';$('iosvol').style.display='block';$('volmax').style.display='none'}
 function applyVol(){
   const v=muted?0:vol;
   $('vfill').style.width=(v*100)+'%';
@@ -322,9 +325,11 @@ function applyVol(){
   $('mute').classList.toggle('muted',muted);
   $('mutex').style.display=muted?'':'none';
   $('volwaves').style.display=muted?'none':'';
-  audio.volume=v;
+  audio.muted=muted;
+  if(!isIOS)audio.volume=v;
 }
 function setVol(v){
+  if(!isFinite(v))return;
   vol=Math.min(1,Math.max(0,v));
   if(vol>0){muted=false;preMute=vol}
   save('vol',vol);save('muted',muted);save('preMute',preMute);
@@ -342,7 +347,7 @@ const vFromEvent=e=>{
   const r=$('vbar').getBoundingClientRect();
   setVol((e.clientX-r.left)/r.width);
 };
-vtrack.addEventListener('pointerdown',e=>{vdrag=true;vtrack.setPointerCapture(e.pointerId);vFromEvent(e)});
+vtrack.addEventListener('pointerdown',e=>{vdrag=true;try{vtrack.setPointerCapture(e.pointerId)}catch{}vFromEvent(e)});
 vtrack.addEventListener('pointermove',e=>{if(vdrag)vFromEvent(e)});
 vtrack.addEventListener('pointerup',()=>vdrag=false);
 applyVol();
@@ -363,7 +368,7 @@ function startStream(s,url){
     hls=new Hls();hls.loadSource(url);hls.attachMedia(audio);
     hls.on(Hls.Events.ERROR,(e,d)=>{if(d.fatal)streamError(s,url)});
   }else audio.src=url;
-  audio.volume=muted?0:vol;
+  audio.muted=muted;if(!isIOS)audio.volume=vol;
   audio.play().then(()=>{playing=true;ui('● مباشر');setupAnalyser();mediaSession(s)}).catch(()=>streamError(s,url));
 }
 function streamError(s,url){
