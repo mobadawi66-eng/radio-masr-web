@@ -105,6 +105,8 @@ button:active{transform:scale(.97)}
 #sheetwrap.open #sheet{transform:none;transition:transform .22s cubic-bezier(0,0,.2,1)}
 .badge{animation:enter .2s cubic-bezier(0,0,.2,1)}
 @media (prefers-reduced-motion:reduce){.wrap,.badge{animation:none}button,#play,.row,#arcmark,#searchbar,#menu,#sheetwrap,#sheet{transition:none}}
+.editrow{display:block;width:100%;text-align:right;background:rgba(255,255,255,.06);color:#fff;border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:11px 12px;margin:7px 0;font-size:15px}
+#newch{display:block;width:100%;background:rgba(46,230,168,.16);color:#2EE6A8;border:1px solid rgba(46,230,168,.45);border-radius:12px;padding:11px;margin:7px 0;font-size:15px}
 </style>
 </head>
 <body><div class="shade"></div><div class="wrap">
@@ -138,12 +140,14 @@ button:active{transform:scale(.97)}
 <ul class="list" id="list"></ul>
 </div>
 <div id="sheetwrap"><div id="sheet" role="dialog" aria-label="إضافة قناة">
-<h2>إضافة قناة</h2>
+<h2 id="sheettitle">إضافة أو تعديل قناة</h2>
+<div id="editpick"><button id="newch" type="button">+ إضافة قناة جديدة</button><div class="hint">أو اختار قناة موجودة لتعديل اسمها أو ترددها أو رابط البث:</div><div id="editlist"></div></div>
+<div id="editform" style="display:none">
 <label for="chname">اسم القناة</label><input id="chname" type="text" placeholder="مثال: إذاعة الأغاني">
 <label for="chfreq">التردد (اختياري)</label><input id="chfreq" type="text" inputmode="decimal" placeholder="مثال: 105.8">
 <label for="churl">رابط البث المباشر</label><input id="churl" type="url" dir="ltr" placeholder="https://.../stream.m3u8">
 <div id="sheeterr"></div>
-<div class="sheetbtns"><button id="savech">حفظ</button><button id="cancelch">إلغاء</button></div>
+<div class="sheetbtns"><button id="savech">حفظ</button><button id="cancelch">رجوع</button></div></div>
 </div></div>
 <audio id="audio" preload="none" playsinline></audio>
 <script src="https://cdn.jsdelivr.net/npm/hls.js@1.7.5/dist/hls.min.js"></script>
@@ -163,8 +167,9 @@ const $=id=>document.getElementById(id);
 const audio=$('audio');let hls=null,corsMode=true,sleepT=null,errTries=0;
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
 const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
-let fav=load('fav',[]),custom=load('custom',{}),mine=load('mine',[]),hidden=load('hidden',[]);
-const all=()=>[...S.filter(s=>!hidden.includes(s.id)),...mine];
+let fav=load('fav',[]),custom=load('custom',{}),mine=load('mine',[]),hidden=load('hidden',[]),overrides=load('overrides',{});
+const merged=()=>S.map(s=>overrides[s.id]?{...s,...overrides[s.id]}:s);
+const all=()=>[...merged().filter(s=>!hidden.includes(s.id)),...mine];
 let cur=all().find(s=>s.id===load('last'))||null;
 let playing=false,loaded=false,found=[],query='',wantPlaying=false,reconnectT=null,reconnects=0;
 const directory=(async()=>{
@@ -179,7 +184,7 @@ const directory=(async()=>{
 directory.then(d=>found=d);
 const urlFor=s=>{
   const x=found.find(x=>s.re.test(x.name));
-  return s.url||custom[s.id]||(x&&(x.url_resolved||x.url))||'';
+  return s.url||(x&&(x.url_resolved||x.url))||'';
 };
 function ui(msg){
   if(msg!==undefined){
@@ -315,10 +320,27 @@ function removeStation(s){
   fav=fav.filter(i=>i!==s.id);save('fav',fav);
   ui(isMine?'اتحذفت القناة':'اتخفت القناة');
 }
-$('restore').onclick=()=>{hidden=[];save('hidden',hidden);ui('رجعت كل القنوات الأساسية')};
-$('addbtn').onclick=()=>{$('sheetwrap').classList.add('open');$('sheeterr').textContent='';$('chname').focus()};
+$('restore').onclick=()=>{hidden=[];save('hidden',hidden);overrides={};save('overrides',overrides);if(cur&&!mine.some(m=>m.id===cur.id))cur=merged().find(s=>s.id===cur.id)||cur;ui('رجعت القنوات الأساسية بروابطها الأصلية')};
+let editTarget=null;
+function showPick(){
+  editTarget=null;$('editpick').style.display='';$('editform').style.display='none';
+  $('sheettitle').textContent='إضافة أو تعديل قناة';
+  $('editlist').replaceChildren(...[...merged(),...mine].map(s=>{
+    const b=document.createElement('button');b.type='button';b.className='editrow';
+    b.textContent=(s.f||'مخصص')+'  '+s.n+'  — تعديل';
+    b.onclick=()=>openForm(s);return b;
+  }));
+}
+function openForm(s){
+  editTarget=s;$('editpick').style.display='none';$('editform').style.display='';
+  $('sheettitle').textContent=s?'تعديل قناة':'إضافة قناة';
+  $('chname').value=s?s.n:'';$('chfreq').value=s?(s.f||''):'';$('churl').value=s?urlFor(s):'';
+  $('sheeterr').textContent='';$('chname').focus();
+}
+$('addbtn').onclick=()=>{$('sheetwrap').classList.add('open');showPick()};
+$('newch').onclick=()=>openForm(null);
 const closeSheet=()=>$('sheetwrap').classList.remove('open');
-$('cancelch').onclick=closeSheet;
+$('cancelch').onclick=showPick;
 $('sheetwrap').addEventListener('click',e=>{if(e.target.id==='sheetwrap')closeSheet()});
 $('savech').onclick=()=>{
   const n=$('chname').value.trim(),f=$('chfreq').value.trim(),url=$('churl').value.trim();
@@ -326,10 +348,11 @@ $('savech').onclick=()=>{
   if(!n)return err('اكتب اسم القناة');
   if(!/^https?:\/\//i.test(url))return err('رابط البث لازم يبدأ بـ http أو https');
   if(f&&!/^\d{2,3}(\.\d)?$/.test(f))return err('التردد شكله مش مظبوط، مثال: 105.8');
-  const s={id:'mine'+Date.now(),n,f,url};
-  mine=[...mine,s];save('mine',mine);
-  $('chname').value='';$('chfreq').value='';$('churl').value='';
-  closeSheet();ui('اتضافت قناة «'+n+'»');
+  if(!editTarget){mine=[...mine,{id:'mine'+Date.now(),n,f,url}];save('mine',mine);closeSheet();ui('اتضافت قناة «'+n+'»');return}
+  if(mine.some(m=>m.id===editTarget.id)){mine=mine.map(m=>m.id===editTarget.id?{...m,n,f,url}:m);save('mine',mine)}
+  else{overrides={...overrides,[editTarget.id]:{n,f,url}};save('overrides',overrides)}
+  if(cur&&cur.id===editTarget.id)cur=all().find(s=>s.id===cur.id)||cur;
+  closeSheet();ui('اتعدلت قناة «'+n+'»');
 };
 // --- Volume + mute (app volume via native bridge, persisted) ---
 let vol=load('vol',0.8),muted=load('muted',false),preMute=load('preMute',0.8);
